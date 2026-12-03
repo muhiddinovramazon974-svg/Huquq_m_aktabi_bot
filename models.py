@@ -10,10 +10,11 @@ from sqlalchemy import (
     ForeignKey,
     DateTime,
     UniqueConstraint,
+    CheckConstraint,
     Index,
+    JSON,
 )
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy import JSON
 
 from database import Base
 
@@ -25,6 +26,9 @@ def current_time():
 # 1. FOYDALANUVCHILAR
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        Index("ix_users_role_active", "role", "is_active"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     telegram_id: Mapped[int] = mapped_column(
@@ -54,6 +58,11 @@ class User(Base):
 # 2. KURSLAR
 class Course(Base):
     __tablename__ = "courses"
+    __table_args__ = (
+        CheckConstraint("price >= 0", name="ck_course_price"),
+        Index("ix_courses_grade_published", "grade", "is_published"),
+        Index("ix_courses_category_published", "category", "is_published"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(255))
@@ -75,6 +84,21 @@ class Course(Base):
 # 3. DARSLAR
 class Lesson(Base):
     __tablename__ = "lessons"
+    __table_args__ = (
+        UniqueConstraint(
+            "course_id", "lesson_number",
+            name="uq_course_lesson_number"
+        ),
+        CheckConstraint(
+            "lesson_number > 0",
+            name="ck_lesson_number_positive"
+        ),
+        CheckConstraint(
+            "duration_minutes > 0",
+            name="ck_lesson_duration_positive"
+        ),
+        Index("ix_lessons_course_published", "course_id", "is_published"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     course_id: Mapped[int] = mapped_column(
@@ -100,6 +124,8 @@ class Enrollment(Base):
             "user_id", "course_id",
             name="uq_user_course"
         ),
+        Index("ix_enrollments_user_status", "user_id", "status"),
+        Index("ix_enrollments_course_status", "course_id", "status"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -125,6 +151,7 @@ class LessonProgress(Base):
             "user_id", "lesson_id",
             name="uq_user_lesson_progress"
         ),
+        Index("ix_progress_user_completed", "user_id", "is_completed"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -145,6 +172,17 @@ class LessonProgress(Base):
 # 6. TESTLAR
 class Test(Base):
     __tablename__ = "tests"
+    __table_args__ = (
+        CheckConstraint(
+            "pass_percent >= 0 AND pass_percent <= 100",
+            name="ck_test_pass_percent"
+        ),
+        CheckConstraint(
+            "time_limit_minutes > 0",
+            name="ck_test_time_limit"
+        ),
+        Index("ix_tests_course_active", "course_id", "is_active"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     course_id: Mapped[int] = mapped_column(
@@ -172,6 +210,13 @@ class Test(Base):
 # 7. TEST SAVOLLARI
 class Question(Base):
     __tablename__ = "questions"
+    __table_args__ = (
+        CheckConstraint(
+            "points > 0",
+            name="ck_question_points_positive"
+        ),
+        Index("ix_questions_test", "test_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     test_id: Mapped[int] = mapped_column(
@@ -190,6 +235,18 @@ class Question(Base):
 # 8. TEST TOPSHIRISH NATIJALARI
 class TestAttempt(Base):
     __tablename__ = "test_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            "score >= 0 AND total_points >= 0",
+            name="ck_attempt_points"
+        ),
+        CheckConstraint(
+            "percentage >= 0 AND percentage <= 100",
+            name="ck_attempt_percentage"
+        ),
+        Index("ix_attempts_user_date", "user_id", "completed_at"),
+        Index("ix_attempts_test_user", "test_id", "user_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -216,6 +273,18 @@ class TestAttempt(Base):
 # 9. TO‘LOVLAR
 class Payment(Base):
     __tablename__ = "payments"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "provider_payment_id",
+            name="uq_payment_provider_transaction"
+        ),
+        CheckConstraint(
+            "amount > 0",
+            name="ck_payment_amount_positive"
+        ),
+        Index("ix_payments_user_status", "user_id", "status"),
+        Index("ix_payments_course_status", "course_id", "status"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -227,7 +296,7 @@ class Payment(Base):
     amount: Mapped[int] = mapped_column(Integer)
     provider: Mapped[str] = mapped_column(String(30))
     provider_payment_id: Mapped[str | None] = mapped_column(
-        String(255), nullable=True, unique=True
+        String(255), nullable=True
     )
     status: Mapped[str] = mapped_column(
         String(30), default="pending"
@@ -243,6 +312,13 @@ class Payment(Base):
 # 10. SERTIFIKATLAR
 class Certificate(Base):
     __tablename__ = "certificates"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "course_id",
+            name="uq_certificate_user_course"
+        ),
+        Index("ix_certificates_user", "user_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -262,6 +338,9 @@ class Certificate(Base):
 # 11. E'LONLAR
 class Announcement(Base):
     __tablename__ = "announcements"
+    __table_args__ = (
+        Index("ix_announcements_active_date", "is_active", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(255))
@@ -274,7 +353,7 @@ class Announcement(Base):
     )
 
 
-# 12. ESKI BUYURTMALAR UCHUN MOSLIK
+# 12. ESKI BUYURTMALAR BILAN MOSLIK
 class Order(Base):
     __tablename__ = "orders"
 
