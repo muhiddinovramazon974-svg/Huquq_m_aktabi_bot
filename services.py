@@ -1,0 +1,255 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
+
+from database import SessionLocal
+from models import (
+    User,
+    Course,
+    Lesson,
+    Enrollment,
+    LessonProgress,
+)
+
+
+async def register_user(
+    telegram_id: int,
+    full_name: str,
+    username: str | None = None,
+):
+    if SessionLocal is None:
+        raise RuntimeError("Ma'lumotlar bazasi ulanmagan.")
+
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(User).where(User.telegram_id == telegram_id)
+        )
+        user = result.scalar_one_or_none()
+
+        if user:
+            user.full_name = full_name
+            user.username = username
+        else:
+            user = User(
+                telegram_id=telegram_id,
+                full_name=full_name,
+                username=username,
+            )
+            session.add(user)
+
+        await session.commit()
+        await session.refresh(user)
+        return user
+
+
+async def get_user(telegram_id: int):
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(User).where(User.telegram_id == telegram_id)
+        )
+        return result.scalar_one_or_none()
+
+
+async def get_published_courses(grade: str | None = None):
+    async with SessionLocal() as session:
+        query = select(Course).where(
+            Course.is_published.is_(True)
+        )
+
+        if grade:
+            query = query.where(Course.grade == grade)
+
+        query = query.order_by(Course.grade, Course.id)
+        result = await session.execute(query)
+        return list(result.scalars().all())
+
+
+async def get_course(course_id: int):
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(Course).where(
+                Course.id == course_id,
+                Course.is_published.is_(True),
+            )
+        )
+        return result.scalar_one_or_none()
+
+
+async def get_course_lessons(course_id: int):
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(Lesson)
+            .where(
+                Lesson.course_id == course_id,
+                Lesson.is_published.is_(True),
+            )
+            .order_by(Lesson.lesson_number)
+        )
+        return list(result.scalars().all())
+
+
+async def get_lesson(lesson_id: int):
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(Lesson).where(
+                Lesson.id == lesson_id,
+                Lesson.is_published.is_(True),
+            )
+        )
+        return result.scalar_one_or_none()
+
+
+async def enroll_user(user_id: int, course_id: int):
+    async with SessionLocal() as session:
+        course_result = await session.execute(
+            select(Course).where(
+                Course.id == course_id,
+                Course.is_published.is_(True),
+            )
+        )
+        course = course_result.scalar_one_or_none()
+
+        if course is None:
+            return False, "Kurs topilmadi."
+
+        if not course.is_free:
+            return False, "Bu kurs pullik. Avval to'lovni amalga oshiring."
+
+        user_result = await session.execute(
+            select(User).where(User.id == user_id)
+        )
+        user = user_result.scalar_one_or_none()
+
+        if user is None:
+            return False, "Foydalanuvchi topilmadi."
+
+        existing = await session.execute(
+            select(Enrollment).where(
+                Enrollment.user_id == user_id,
+                Enrollment.course_id == course_id,
+            )
+        )
+
+        enrollment = existing.scalar_one_or_none()
+
+        if enrollment:
+            if enrollment.status == "active":
+                return True, "Siz ushbu kursga avval yozilgansiz."
+            enrollment.status = "active"
+        else:
+            session.add(
+                Enrollment(
+                    user_id=user_id,
+                    course_id=course_id,
+                    status="active",
+                )
+            )
+
+        await session.commit()
+        return True, "Kursga muvaffaqiyatli yozildingiz."
+
+
+async def has_course_access(user_id: int, course_id: int):
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(Enrollment).where(
+                Enrollment.user_id == user_id,
+                Enrollment.course_id == course_id,
+                Enrollment.status == "active",
+            )
+        )
+        return result.scalar_one_or_none() is not None
+
+
+async def complete_lesson(user_id: int, lesson_id: int):
+    async with SessionLocal() as session:
+        lesson_result = await session.execute(
+            select(Lesson).where(
+                Lesson.id == lesson_id,
+                Lesson.is_published.is_(True),
+            )
+        )
+        lesson = lesson_result.scalar_one_or_none()
+
+        if lesson is None:
+            return False
+
+        enrollment_result = await session.execute(
+            select(Enrollment).where(
+                Enrollment.user_id == user_id,
+                Enrollment.course_id == lesson.course_id,
+                Enrollment.status == "active",
+            )
+        )
+
+        if enrollment_result.scalar_one_or_none() is None:
+            return False
+
+        progress_result = await session.execute(
+            select(LessonProgress).where(
+                LessonProgress.user_id == user_id,
+                LessonProgress.lesson_id == lesson_id,
+            )
+        )
+        progress = progress_result.scalar_one_or_none()
+
+        if progress is None:
+            progress = LessonProgress(
+                user_id=user_id,
+                lesson_id=lesson_id,
+                is_completed=True,
+                completed_at=datetime.now(timezone.utc),
+            )
+            session.add(progress)
+        else:
+            progress.is_completed = True
+            progress.completed_at = datetime.now(timezone.utc)
+
+        await session.commit()
+        return True
+
+
+async def get_course_progress(user_id: int, course_id: int):
+    async with SessionLocal() as session:
+        total_result = await session.execute(
+            select(func.count(Lesson.id)).where(
+                Lesson.course_id == course_id,
+                Lesson.is_published.is_(True),
+            )
+        )
+        total = total_result.scalar_one()
+
+        completed_result = await session.execute(
+            select(func.count(LessonProgress.id))
+            .join(Lesson, Lesson.id == LessonProgress.lesson_id)
+            .where(
+                LessonProgress.user_id == user_id,
+                LessonProgress.is_completed.is_(True),
+                Lesson.course_id == course_id,
+                Lesson.is_published.is_(True),
+            )
+        )
+        completed = completed_result.scalar_one()
+
+        percent = round(completed / total * 100) if total else 0
+
+        return {
+            "total": total,
+            "completed": completed,
+            "percent": percent,
+        }
+
+
+async def get_user_courses(user_id: int):
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(Course)
+            .join(Enrollment, Enrollment.course_id == Course.id)
+            .where(
+                Enrollment.user_id == user_id,
+                Enrollment.status == "active",
+            )
+            .order_by(Course.id)
+        )
+        return list(result.scalars().all())
