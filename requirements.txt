@@ -1,9 +1,5 @@
-
 aiogram==3.22.0
 aiohttp==3.12.15
 asyncpg==0.30.0
 SQLAlchemy==2.0.43
-asyncpg-stubs==0.30.0
 python-dotenv==1.1.1
-fastapi==0.116.1
-uvicorn==0.35.0
