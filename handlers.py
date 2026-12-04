@@ -1,4 +1,3 @@
-
 from aiogram import Router, F
 from aiogram.filters import CommandStart
 from aiogram.types import (
@@ -139,7 +138,6 @@ def lesson_actions_keyboard(lesson_id, course_id):
 
 async def send_long_text(message, text, reply_markup=None):
     limit = 3900
-
     parts = [
         text[i:i + limit]
         for i in range(0, len(text), limit)
@@ -150,10 +148,7 @@ async def send_long_text(message, text, reply_markup=None):
 
     for index, part in enumerate(parts):
         if index == len(parts) - 1:
-            await message.answer(
-                part,
-                reply_markup=reply_markup,
-            )
+            await message.answer(part, reply_markup=reply_markup)
         else:
             await message.answer(part)
 
@@ -203,7 +198,6 @@ async def start_handler(message: Message):
 
     except Exception as error:
         print(f"START XATOLIGI: {error}")
-
         await message.answer(
             "Ro‘yxatdan o‘tishda xatolik yuz berdi.\n"
             "Iltimos, birozdan so‘ng qayta urinib ko‘ring."
@@ -236,16 +230,10 @@ async def applicant_handler(message: Message):
 @router.message(F.text == "📖 Bepul darslar")
 async def free_lessons_handler(message: Message):
     courses = await get_published_courses()
-
-    free_courses = [
-        course for course in courses
-        if course.is_free
-    ]
+    free_courses = [course for course in courses if course.is_free]
 
     if not free_courses:
-        await message.answer(
-            "Hozircha bepul kurslar mavjud emas."
-        )
+        await message.answer("Hozircha bepul kurslar mavjud emas.")
         return
 
     await message.answer(
@@ -263,17 +251,7 @@ async def free_lessons_handler(message: Message):
 async def grade_handler(callback: CallbackQuery):
     grade = callback.data.replace("grade_", "")
 
-    if grade == "applicant":
-        await show_courses(
-            callback.message,
-            "applicant",
-        )
-    else:
-        await show_courses(
-            callback.message,
-            grade,
-        )
-
+    await show_courses(callback.message, grade)
     await callback.answer()
 
 
@@ -294,24 +272,22 @@ async def back_courses_handler(callback: CallbackQuery):
 
 # ==========================================
 # KURS MA’LUMOTLARI
+# MUHIM: faqat course_<raqam> callbackini ushlaydi.
+# course_enroll_, course_lessons_ va course_progress_ bilan
+# to‘qnashmaydi.
 # ==========================================
 
-@router.callback_query(F.data.startswith("course_"))
+@router.callback_query(F.data.regexp(r"^course_[0-9]+$"))
 async def course_handler(callback: CallbackQuery):
     try:
-        course_id = int(callback.data.split("_")[-1])
-
+        course_id = int(callback.data.removeprefix("course_"))
         course = await get_course(course_id)
 
         if course is None:
-            await callback.answer(
-                "Kurs topilmadi.",
-                show_alert=True,
-            )
+            await callback.answer("Kurs topilmadi.", show_alert=True)
             return
 
         user = await get_user(callback.from_user.id)
-
         if user is None:
             await callback.answer(
                 "Avval /start buyrug‘ini yuboring.",
@@ -319,17 +295,19 @@ async def course_handler(callback: CallbackQuery):
             )
             return
 
-        enrolled = await has_course_access(
-            user.id,
-            course.id,
+        enrolled = await has_course_access(user.id, course.id)
+
+        price_text = (
+            "Bepul"
+            if course.is_free
+            else f"{course.price:,}".replace(",", " ") + " so‘m"
         )
 
         text = (
             f"📚 {course.title}\n\n"
             f"{course.description}\n\n"
             f"🎓 Sinf: {course.grade}\n"
-            f"💰 Narxi: "
-            f"{'Bepul' if course.is_free else format(course.price, ',').replace(',', ' ' ) + ' so‘m'}\n\n"
+            f"💰 Narxi: {price_text}\n\n"
         )
 
         if enrolled:
@@ -341,12 +319,8 @@ async def course_handler(callback: CallbackQuery):
 
         await callback.message.edit_text(
             text,
-            reply_markup=course_detail_keyboard(
-                course,
-                enrolled,
-            ),
+            reply_markup=course_detail_keyboard(course, enrolled),
         )
-
         await callback.answer()
 
     except Exception as error:
@@ -364,8 +338,7 @@ async def course_handler(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("course_enroll_"))
 async def enroll_handler(callback: CallbackQuery):
     try:
-        course_id = int(callback.data.split("_")[-1])
-
+        course_id = int(callback.data.removeprefix("course_enroll_"))
         user = await get_user(callback.from_user.id)
 
         if user is None:
@@ -375,25 +348,19 @@ async def enroll_handler(callback: CallbackQuery):
             )
             return
 
-        success, result_text = await enroll_user(
-            user.id,
-            course_id,
-        )
-
+        success, result_text = await enroll_user(user.id, course_id)
         await callback.message.answer(result_text)
 
         if success:
             await callback.message.answer(
                 "Endi darslarni boshlashingiz mumkin.",
                 reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[
-                        [
-                            InlineKeyboardButton(
-                                text="📖 Darslarni boshlash",
-                                callback_data=f"course_lessons_{course_id}",
-                            )
-                        ]
-                    ]
+                    inline_keyboard=[[
+                        InlineKeyboardButton(
+                            text="📖 Darslarni boshlash",
+                            callback_data=f"course_lessons_{course_id}",
+                        )
+                    ]]
                 ),
             )
 
@@ -414,8 +381,7 @@ async def enroll_handler(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("course_lessons_"))
 async def course_lessons_handler(callback: CallbackQuery):
     try:
-        course_id = int(callback.data.split("_")[-1])
-
+        course_id = int(callback.data.removeprefix("course_lessons_"))
         user = await get_user(callback.from_user.id)
 
         if user is None:
@@ -425,12 +391,7 @@ async def course_lessons_handler(callback: CallbackQuery):
             )
             return
 
-        access = await has_course_access(
-            user.id,
-            course_id,
-        )
-
-        if not access:
+        if not await has_course_access(user.id, course_id):
             await callback.answer(
                 "Avval ushbu kursga yoziling.",
                 show_alert=True,
@@ -438,18 +399,16 @@ async def course_lessons_handler(callback: CallbackQuery):
             return
 
         course = await get_course(course_id)
-        lessons = await get_course_lessons(course_id)
-
         if course is None:
-            await callback.answer(
-                "Kurs topilmadi.",
-                show_alert=True,
-            )
+            await callback.answer("Kurs topilmadi.", show_alert=True)
             return
+
+        lessons = await get_course_lessons(course_id)
 
         if not lessons:
             await callback.message.answer(
-                "Ushbu kursda hozircha darslar mavjud emas."
+                "Ushbu kursda hozircha darslar mavjud emas. "
+                "Administrator darslarni bazaga yuklashi kerak."
             )
             await callback.answer()
             return
@@ -458,12 +417,8 @@ async def course_lessons_handler(callback: CallbackQuery):
             f"📚 {course.title}\n\n"
             f"📖 Darslar soni: {len(lessons)}\n\n"
             "O‘rganmoqchi bo‘lgan darsingizni tanlang:",
-            reply_markup=lessons_keyboard(
-                lessons,
-                course_id,
-            ),
+            reply_markup=lessons_keyboard(lessons, course_id),
         )
-
         await callback.answer()
 
     except Exception as error:
@@ -476,13 +431,14 @@ async def course_lessons_handler(callback: CallbackQuery):
 
 # ==========================================
 # DARSNI OCHISH
+# MUHIM: faqat lesson_<raqam> callbackini ushlaydi.
+# lesson_done_ callbacki bilan to‘qnashmaydi.
 # ==========================================
 
-@router.callback_query(F.data.startswith("lesson_"))
+@router.callback_query(F.data.regexp(r"^lesson_[0-9]+$"))
 async def lesson_handler(callback: CallbackQuery):
     try:
-        lesson_id = int(callback.data.split("_")[-1])
-
+        lesson_id = int(callback.data.removeprefix("lesson_"))
         user = await get_user(callback.from_user.id)
         lesson = await get_lesson(lesson_id)
 
@@ -493,12 +449,7 @@ async def lesson_handler(callback: CallbackQuery):
             )
             return
 
-        access = await has_course_access(
-            user.id,
-            lesson.course_id,
-        )
-
-        if not access:
+        if not await has_course_access(user.id, lesson.course_id):
             await callback.answer(
                 "Ushbu darsni o‘qish uchun kursga yoziling.",
                 show_alert=True,
@@ -516,12 +467,8 @@ async def lesson_handler(callback: CallbackQuery):
         await send_long_text(
             callback.message,
             text,
-            lesson_actions_keyboard(
-                lesson.id,
-                lesson.course_id,
-            ),
+            lesson_actions_keyboard(lesson.id, lesson.course_id),
         )
-
         await callback.answer()
 
     except Exception as error:
@@ -539,8 +486,7 @@ async def lesson_handler(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("lesson_done_"))
 async def lesson_done_handler(callback: CallbackQuery):
     try:
-        lesson_id = int(callback.data.split("_")[-1])
-
+        lesson_id = int(callback.data.removeprefix("lesson_done_"))
         user = await get_user(callback.from_user.id)
 
         if user is None:
@@ -550,10 +496,7 @@ async def lesson_done_handler(callback: CallbackQuery):
             )
             return
 
-        success = await complete_lesson(
-            user.id,
-            lesson_id,
-        )
+        success = await complete_lesson(user.id, lesson_id)
 
         if success:
             await callback.answer(
@@ -568,10 +511,7 @@ async def lesson_done_handler(callback: CallbackQuery):
 
     except Exception as error:
         print(f"DARS YAKUNLASH XATOLIGI: {error}")
-        await callback.answer(
-            "Xatolik yuz berdi.",
-            show_alert=True,
-        )
+        await callback.answer("Xatolik yuz berdi.", show_alert=True)
 
 
 # ==========================================
@@ -581,8 +521,7 @@ async def lesson_done_handler(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("course_progress_"))
 async def course_progress_handler(callback: CallbackQuery):
     try:
-        course_id = int(callback.data.split("_")[-1])
-
+        course_id = int(callback.data.removeprefix("course_progress_"))
         user = await get_user(callback.from_user.id)
 
         if user is None:
@@ -592,10 +531,7 @@ async def course_progress_handler(callback: CallbackQuery):
             )
             return
 
-        progress = await get_course_progress(
-            user.id,
-            course_id,
-        )
+        progress = await get_course_progress(user.id, course_id)
 
         await callback.message.answer(
             "📊 KURSNI O‘ZLASHTIRISH NATIJASI\n\n"
@@ -603,7 +539,6 @@ async def course_progress_handler(callback: CallbackQuery):
             f"✅ Tugatilgan darslar: {progress['completed']}\n"
             f"📈 O‘zlashtirish: {progress['percent']}%"
         )
-
         await callback.answer()
 
     except Exception as error:
@@ -624,9 +559,7 @@ async def profile_handler(message: Message):
         user = await get_user(message.from_user.id)
 
         if user is None:
-            await message.answer(
-                "Avval /start buyrug‘ini yuboring."
-            )
+            await message.answer("Avval /start buyrug‘ini yuboring.")
             return
 
         courses = await get_user_courses(user.id)
@@ -645,9 +578,7 @@ async def profile_handler(message: Message):
 
     except Exception as error:
         print(f"PROFIL XATOLIGI: {error}")
-        await message.answer(
-            "Profilni yuklashda xatolik yuz berdi."
-        )
+        await message.answer("Profilni yuklashda xatolik yuz berdi.")
 
 
 # ==========================================
