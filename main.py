@@ -7,6 +7,7 @@ from aiogram import Bot, Dispatcher
 
 from config import BOT_TOKEN, validate_config
 from handlers import router
+from test_handlers import router as test_router
 from database import (
     engine,
     init_database,
@@ -36,6 +37,9 @@ async def main():
 
     bot = Bot(token=BOT_TOKEN)
     dp = Dispatcher()
+
+    # Test routeri avval ulanadi
+    dp.include_router(test_router)
     dp.include_router(router)
 
     app = web.Application()
