@@ -71,7 +71,7 @@ async def seed_courses():
                 )
             )
 
-            course = result.scalar_one_or_none()
+            course = result.scalars().first()
 
             if course is None:
                 course = Course(
@@ -94,7 +94,7 @@ async def seed_courses():
                     Course.grade == curriculum_item["grade"]
                 )
             )
-            course = result.scalar_one_or_none()
+            course = result.scalars().first()
 
             if course is None:
                 continue
@@ -109,7 +109,7 @@ async def seed_courses():
                         Lesson.lesson_number == index,
                     )
                 )
-                lesson = existing_result.scalar_one_or_none()
+                lesson = existing_result.scalars().first()
 
                 if lesson is None:
                     lesson = Lesson(
@@ -138,7 +138,7 @@ async def seed_courses():
                     Course.grade == test_data["grade"]
                 )
             )
-            course = course_result.scalar_one_or_none()
+            course = course_result.scalars().first()
 
             if course is None:
                 continue
@@ -150,7 +150,7 @@ async def seed_courses():
                     == test_data["lesson_number"],
                 )
             )
-            lesson = lesson_result.scalar_one_or_none()
+            lesson = lesson_result.scalars().first()
 
             if lesson is None:
                 continue
@@ -162,7 +162,7 @@ async def seed_courses():
                     Test.title == test_data["title"],
                 )
             )
-            test = test_result.scalar_one_or_none()
+            test = test_result.scalars().first()
 
             if test is None:
                 test = Test(
